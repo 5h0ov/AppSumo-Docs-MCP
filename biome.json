@@ -1,5 +1,5 @@
 {
-	"extends": ["ultracite/core"],
+	"extends": ["ultracite/biome/core"],
 	"linter": {
 		"rules": {
 			"a11y": {
@@ -8,7 +8,7 @@
 				"useSemanticElements": "warn"
 			},
 			"nursery": {
-				"useSortedClasses": "off"
+				"useTailwindSortedClasses": "off"
 			},
 			"style": {
 				"useNamingConvention": "off",
@@ -55,10 +55,10 @@
 	},
 	"assist": {
 		"actions": {
-		  "source": {
-			"useSortedAttributes": "off",
-			"organizeImports": "off"
-		  }
+			"source": {
+				"useSortedAttributes": "off",
+				"organizeImports": "off"
+			}
 		}
 	}
 }

@@ -95,18 +95,18 @@ Or add manually to `~/.claude.json`:
 ```bash
 git clone https://github.com/5h0ov/appsumo-docs-mcp
 cd appsumo-docs-mcp
-npm install
+bun install
 
-npm run scrape    # pull latest docs into docs/*.md
-npm run build     # compile src/ → dist/
-npm start         # run the MCP server locally
-npm test          # run tests
+bun run scrape    # pull latest docs into docs/*.md
+bun run build     # compile src/ → dist/
+bun start         # run the MCP server locally
+bun run test      # run tests
 ```
 
 Docs can also be refreshed manually:
 
 ```bash
-npm run scrape
+bun run scrape
 git add docs/
 git commit -m "chore: update docs"
 git push
