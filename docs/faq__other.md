@@ -21,4 +21,17 @@ To update your OAuth and Webhook URLs in the [AppSumo Partner Portal (opens new 
 
 For detailed information, see [OAuth Getting Started](/licensing/licensing__getting_started.html).
 
+* * *
+
+## [#](#how-do-i-rotate-my-private-key-or-client-secret) How Do I Rotate My Private Key or Client Secret?
+
+Open your listing in the [AppSumo Partner Portal (opens new window)](https://partners.appsumo.com/portal), go to **Redemption**, and use **Rotate** next to the key.
+
+There are two ways to rotate:
+
+1.  **Keys leaked (recommended).** The old key stops working the moment you rotate. Webhooks that fail while you update your server are retried every 5 minutes for about 25 minutes, so deploy the new key within 20 minutes.
+2.  **Planned rotation.** The old key keeps working for 60 minutes, then stops. You can end it earlier with **Stop old key now**. While both keys work, a webhook your server refuses with 400, 401 or 403 is re-sent at once signed with the old key, so you don't miss events while you deploy.
+
+After you deploy, use the test buttons on the same page (**Send test webhook**, **Check private key**, **Test OAuth**) to confirm the new key works. Rotating the OAuth client secret never changes your client ID.
+
 ← [Webhooks FAQ](/faq/faq__webhooks.html)
