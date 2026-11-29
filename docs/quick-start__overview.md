@@ -33,11 +33,12 @@ See [User login (OAuth)](/licensing/licensing__overview.html) for more informati
 ![Oauth Redirect Config](/assets/img/oauth_redirect_config.fe888aac.png)
 
 2.  **Webhook URL:** Pre-validate by receiving a `POST` request with a field called `test` in the body.
-    *   This URL must return a `200 OK` with a JSON response indicating `success` = `true` and the event type it received.
-    *   For the initial test, **you must respond to/with the following** event types:
+    *   This URL must return a `2xx` status with a JSON body that contains `"success": true`. Echoing the event type is optional.
+    *   For the initial test, **you must answer successfully to the following** event types:
         1.  `activate`
         2.  `deactivate`
         3.  `purchase` (optional)
+    *   Every webhook, including the test, is signed. Your handler **must** verify `X-Appsumo-Signature` and refuse a request whose `X-Appsumo-Timestamp` is more than 5 minutes from your server's clock, with `401`. AppSumo's QA check fails a listing that skips either check. See [Webhook Security](/webhook/webhook__security.html).
 
 ![Webhook URL](/assets/img/Webhook_url.74266dc8.png)
 

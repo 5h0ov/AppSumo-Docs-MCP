@@ -121,12 +121,11 @@ func main() {
 *   `grant_type`: set to `authorization_code` (constant value)  
       
     **Example request**: `POST https://appsumo.com/openid/token/`  
-      
     
     Python Node.js Go PHP Curl ![copy-image](/assets/img/copy.07609553.svg) Copy
     
     ```python
-    import request
+    import requests
     
     url = 'https://appsumo.com/openid/token/'
     headers = {'Content-type': 'application/json'}
@@ -273,7 +272,7 @@ func main() {
 
 ## [#](#expiration-and-refresh-of-access-tokens) Expiration and Refresh of Access Tokens
 
-If you receive a `401 Unauthorized` error when using an `access_token`, it likely means the token has expired. To get a new `access_token`, use the `refresh_token` and send a `POST` request to `https://appsumo.com/openid/token/`. This will return a new temporary `access_token` and `refresh_token`.
+If you receive a `401 Unauthorized` error when using an `access_token`, it likely means the token has expired. To get a new `access_token`, use the `refresh_token` and send a `POST` request to `https://appsumo.com/openid/token/`. This will return a new temporary `access_token` and `refresh_token`. Send `client_id`, `client_secret`, `refresh_token` and `grant_type=refresh_token`. `redirect_uri` is required only for `grant_type=authorization_code`. Save the new `refresh_token` each time: the old one stops working.
 
 **Endpoint**: `POST https://appsumo.com/openid/token/`
 
@@ -282,15 +281,15 @@ If you receive a `401 Unauthorized` error when using an `access_token`, it likel
 Python Node.js Go PHP Curl ![copy-image](/assets/img/copy.07609553.svg) Copy
 
 ```python
-import request
+import requests
 
 url = 'https://appsumo.com/openid/token/'
 headers = {'Content-type': 'application/json'}
 data = {
-  'client_id': '1234567890'
-  'client_secret': '1234567890abcdef1234567890abcdef'
-  'refresh_token': 'fedcba0987654321fedcba0987654321'
-  'grant_type': 'refresh_token'
+  'client_id': '1234567890',
+  'client_secret': '1234567890abcdef1234567890abcdef',
+  'refresh_token': 'fedcba0987654321fedcba0987654321',
+  'grant_type': 'refresh_token',
 }
 
 response = requests.post(url, headers=headers, json=data)

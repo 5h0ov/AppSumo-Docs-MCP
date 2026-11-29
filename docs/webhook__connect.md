@@ -15,7 +15,13 @@ There is also a [test webhook](#test-webhook-events) request that verifies the w
 
 ## [#](#validating-the-request) Validating the request
 
-Anytime a user makes a purchase (or activates/deactivates a license) a webhook is sent to the webhook URL provided. To ensure that the request is valid (and not someone trying to malicious), you will need to authenticate the request _(See [Webhook security](/webhook/webhook__security.html))_.
+Anytime a user makes a purchase (or activates/deactivates a license) a webhook is sent to the webhook URL provided. Every request must be checked before you process it. This is **required** for every listing:
+
+*   Verify the `X-Appsumo-Signature` header, and answer `401` when it does not match.
+*   Refuse a request whose `X-Appsumo-Timestamp` is more than 5 minutes from your server's clock, and answer `401`.
+*   For each license key, ignore an event older than the last one you applied (compare `created_at`).
+
+AppSumo's QA check fails a listing that accepts a bad signature or a request dated 10 minutes ago. _(See [Webhook security](/webhook/webhook__security.html))_.
 
 ## [#](#processing-the-webhook-request) Processing the webhook request
 
@@ -54,8 +60,7 @@ The following 4 examples demonstrate `purchase` events for deals without add-ons
   "event": "purchase",
   "license_status": "inactive",
   "event_timestamp": 1318781876406,
-  "created_at": 1318738512,
-  "test": false
+  "created_at": 1318781876400
 }
 ```
 
@@ -163,9 +168,8 @@ After a license is activated, the `activate` data will be sent to your webhook.
   "event": "activate",
   "license_status": "inactive",
   "event_timestamp": 1318781876406,
-  "created_at": 1318738512,
+  "created_at": 1318781876400,
   "tier": 1,
-  "test": false,
   "extra": {
     "reason": "Purchased by the customer"
   }
@@ -233,7 +237,6 @@ An `upgrade` event is sent when customer enhances the license tier of a product.
   "created_at": 1671586387624,
   "license_status": "inactive",
   "tier": 2,
-  "test": false,
   "extra": {
     "reason": "Upgraded by the customer"
   }
@@ -249,7 +252,7 @@ The purpose of the new UUID is to provide a better license history and traceabil
     *   Remove old license key entry and create a new one
     *   Replace the license key with the new license key and update the tier.
 
-In addition to the `upgrade` event, you will receive a simultaneous `deactivate` event for the previous license for traceability purposes:
+After you answer the `upgrade` with a [successful response](#sending-a-successful-response), AppSumo sends a `deactivate` event for the previous license. It never arrives before the `upgrade` is accepted. Its `license_key` is the upgrade's `prev_license_key`, and it has no `prev_license_key` of its own:
 
 ```json
 {
@@ -259,14 +262,11 @@ In addition to the `upgrade` event, you will receive a simultaneous `deactivate`
   "created_at": 1671586388072,
   "license_status": "deactivated",
   "tier": 1,
-  "test": false,
   "extra": {
     "reason": "Upgraded by the customer"
   }
 }
 ```
-
-**Note:** The `license_status` in the payload is **deactivated**. AppSumo deactivates the license after sending the `upgrade` event and receives a successful response from the Partner.
 
 **Example: `upgrade` event with 2 associated deal add-ons**:
 
@@ -339,7 +339,6 @@ A `downgrade` event is sent when customer reduces the license tier. An example w
   "created_at": 1671586699431,
   "license_status": "inactive",
   "tier": 1,
-  "test": false,
   "extra": {
     "reason": "Downgraded by the customer"
   }
@@ -348,7 +347,7 @@ A `downgrade` event is sent when customer reduces the license tier. An example w
 
 Similarly to **upgrade** events, each license's **downgrade** event generates a new and unique inactive `license_key` UUID. Even if a product is **upgraded** to tier 2, then **downgraded** to tier 1 and finally **upgraded** back again to tier 2, AppSumo will send the new `license_key` for each upgrade and downgrade.
 
-In addition to the `downgrade` event, you will receive a simultaneous `deactivate` event for the previous license for traceability purpose:
+After you answer the `downgrade` with a [successful response](#sending-a-successful-response), AppSumo sends a `deactivate` event for the previous license, the same way as for an `upgrade`. Its `license_key` is the downgrade's `prev_license_key` and its `license_status` is `deactivated`:
 
 ```json
 {
@@ -358,7 +357,6 @@ In addition to the `downgrade` event, you will receive a simultaneous `deactivat
   "created_at": 1671586699922,
   "license_status": "deactivated",
   "tier": 2,
-  "test": false,
   "extra": {
     "reason": "Downgraded by the customer"
   }
@@ -437,14 +435,20 @@ After a license is deactivated, the `deactivate` data will be sent to your webho
   "license_status": "active",
   "event_timestamp": 1671586699927,
   "created_at": 1671586699922,
-  "test": false,
   "extra": {
     "reason": "Refunded by the user"
   }
 }
 ```
 
-Notice that the `event` is `deactivate` but the status is `active`. The reason for this is because AppSumo needs a successful (`200`) response from your application to `deactivate` it on AppSumo. Once deactivated, the user will no longer be able to access it via AppSumo.
+Notice that the `event` is `deactivate` but the `license_status` is `active`. The reason for this is because AppSumo needs a successful (`200`) response from your application to `deactivate` it on AppSumo. Once deactivated, the user will no longer be able to access it via AppSumo.
+
+`license_status` is the license's status on AppSumo when the webhook is sent:
+
+*   A refund, a cancellation or a deactivation by AppSumo staff sends `active` for a license that was activated, and `inactive` for a license that was never activated.
+*   The `deactivate` for the previous license after an `upgrade` or `downgrade` sends `deactivated`.
+
+In every case, remove access for that `license_key`.
 
 **Note: It is the responsibility of the AppSumo Partner to deactivate the user in their application as well.**
 
@@ -573,7 +577,9 @@ Notes:
 
 ### [#](#test-webhook-events) Test webhook events
 
-Test events are initiated when trying to save a webhook via the [AppSumo Partner Portal (opens new window)](https://www.appsumo.com/partners/products/). Notice that the `test` is `true`. This means that the data can be ignored, but it **must still send a successful (`200`) response**.
+Test events are initiated when trying to save a webhook via the [AppSumo Partner Portal (opens new window)](https://www.appsumo.com/partners/products/). Notice that the `test` is `true`. Test events are signed the same way as live events, with the same private key: verify the signature first, as for any webhook. Do not change real accounts for a test event, but you **must still send a successful (`200`) response**.
+
+Test values can differ from live ones. For example, the test `deactivate` that follows a test `upgrade` or `downgrade` has `license_status` `inactive`, where a live one has `deactivated`. Act on `event`, not on `license_status`.
 
 **Example**:
 
@@ -581,26 +587,28 @@ Test events are initiated when trying to save a webhook via the [AppSumo Partner
 {
   "license_key": "00000000-aaaa-1111-bbbb-abcdef012345",
   "event": "purchase",
-  "license_status": "inactive",
+  "license_status": "active",
   "event_timestamp": 1318781876406,
-  "created_at": 1318738512,
+  "created_at": 1318781876400,
   "tier": 1,
   "test": true,
   "extra": {
-    "reason": "Test event"
+    "reason": "Purchased by customer"
   }
 }
 ```
 
 ## [#](#sending-a-successful-response) Sending a successful response
 
-In order to ensure that the webhook was successfully received, AppSumo needs a confirmation response. All that is needed in the response is to repeat the event back (for event types [see above](#processing-the-webhook-request)) and with `success` = `true`.
+In order to ensure that the webhook was successfully received, AppSumo needs a confirmation response. AppSumo waits up to 30 seconds; aim to answer within 10. Answer with an HTTP `2xx` status and a JSON body that contains `"success": true`. Echoing the `event` back is optional; AppSumo does not check it. Answer only after the change is saved.
 
 **Example**:
 
 ##### Python
 
 ```
+import json
+
 from django.views.generic import View
 from django.http import JsonResponse
 from rest_framework.status import HTTP_200_OK
@@ -615,12 +623,12 @@ class MyAppSumoWebhook(View):
 
     license_key = body.get('license_key')
     event = body.get('event')
-    status = body.get('status')
+    license_status = body.get('license_status')
     created_at = body.get('created_at')
     event_timestamp = body.get('event_timestamp')
     test = body.get('test')
 
-    # TODO -- Process license_key, status, and event for your user
+    # TODO -- Process license_key, license_status, and event for your user
     # If test is true, do not process
 
     return JsonResponse({
@@ -653,9 +661,10 @@ app.post('/your-appsumo-webhook-url', (req, res) => {
     test,
   } = req.body;
 
-  // Return a 200 response if test is true
+  // Verify the signature first (see Webhook Security). If test is true,
+  // do not change real accounts, but still answer success.
 
-  // TODO -- Process license_key, status, and event for your user
+  // TODO -- Process license_key, license_status, and event for your user
   // If test is true, do not process
 
   res.json({
@@ -741,9 +750,9 @@ func main() {
       $license_status = $data['license_status'];
       $event_timestamp = $data['event_timestamp'];
       $created_at = $data['created_at'];
-      $test = $data['test'];
+      $test = $data['test'] ?? false; // only test webhooks include it
 
-      # TODO -- Process license_key, status, and event for your user
+      # TODO -- Process license_key, license_status, and event for your user
       # If $test is true, do not process
 
       $message = 'Your OPTIONAL message';
@@ -757,6 +766,20 @@ func main() {
 ?>
 ```
 
+## [#](#retries) Retries
+
+AppSumo retries a delivery that fails, up to 5 times after the first send. Retries run about every 5 minutes, so all 5 retries take about 25 minutes. A delivery fails when:
+
+*   your server does not answer within 30 seconds, or the connection fails,
+*   your server answers with any `4xx` or `5xx` status, or
+*   the body is not JSON that contains `"success": true`.
+
+During a planned key rotation, while your previous key still works, a webhook refused with `400`, `401` or `403` is also sent again at once with your previous key; that extra send is not one of the 5 retries.
+
+`migrate` events are not retried automatically. If a `migrate` delivery fails, contact your Launch Operations Associate.
+
+The same event can arrive more than once. Make every handler safe to repeat, and recognize a repeat by `license_key` + `event` + `created_at` _(See [Apply events in order, and only once](/webhook/webhook__security.html#apply-events-in-order-and-only-once))_.
+
 ## [#](#webhook-object) Webhook Object
 
 #### [#](#attributes) Attributes:
@@ -768,22 +791,22 @@ The Product's license key the webhook belongs to. This is a UUID string based on
 The previous Product's license key. This field is sent only for `upgrade` or `downgrade` webhook.
 
 **event** `string`  
-The event is the customer action for the Product's license key, it's one of `activate`, `deactivate`, `purchase`, `upgrade`, `downgrade`.
+The event is the customer action for the Product's license key, it's one of `purchase`, `activate`, `deactivate`, `upgrade`, `downgrade`, `migrate` (`migrate` is sent for deal add-ons only).
 
 **event\_timestamp** `integer` - timestamp  
-Time at which the webhook was sent. It changes when retrying to deliver the webhook.
+Time, in milliseconds, at which the webhook was sent. It changes when retrying to deliver the webhook, so do not use it to put events in order.
 
 **created\_at** `integer` - timestamp  
-Time at which the license key was created. It does not change on retrying.
+Time, in milliseconds, at which AppSumo created this event. It does not change on retrying. Use it to apply events in order _(See [Apply events in order, and only once](/webhook/webhook__security.html#apply-events-in-order-and-only-once))_.
 
 **license\_status** `string`  
-The current status of the license on AppSumo side.
+The status of the license on AppSumo's side when the webhook is sent: `inactive`, `active` or `deactivated` _(See [Deactivate events](#deactivate-events))_.
 
 **tier** `integer`  
 The tier applied for the Product license key.
 
 **test** `boolean`  
-Indicates if it's a test request or not.
+Present only on test webhooks, always `true`. Live webhooks do not include this field.
 
 **extra** `extra`  
 Metadata information.
@@ -807,6 +830,6 @@ The number of units purchased for a particular add-on. This value is represented
 #### [#](#attributes-2) Attributes
 
 **reason** `string`  
-The reason why the webhook was sent.
+Human-readable text for support and logs, for example `Upgraded by customer`. It is free text, not a fixed set of values, and it can change or be missing. Do not use it to decide what to do with a webhook.
 
 ← [Getting started](/webhook/webhook__getting_started.html) [Webhook Security](/webhook/webhook__security.html) →

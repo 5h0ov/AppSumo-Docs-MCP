@@ -156,7 +156,7 @@ Gets all the license events for you application. Webhook `responses` are limited
 #### [#](#example-request-2) Example request
 
 ```
-GET https://appsumo.com/v2/licenses/events?limit=1&page=1&status=active
+GET https://api.licensing.appsumo.com/v2/licenses/events?limit=1&page=1&status=active
 ```
 
 Python Node.js Go PHP Curl ![copy-image](/assets/img/copy.07609553.svg) Copy
@@ -559,7 +559,7 @@ Pagination allows you to greater control on the amount of information received.
 Example:
 
 ```json
-https://www.appsumo.com/v2/licenses/571c5f3a-42e1-4b25-b209-a46f905462f6?page=2&limit=100
+https://api.licensing.appsumo.com/v2/licenses?page=2&limit=100
 ```
 
 This (assuming they exist) will return the second 100 results (100 - 199)

@@ -2,98 +2,250 @@
 
 # [#](#webhook-security) Webhook Security
 
-## [#](#overview) Overview
+## [#](#why-this-is-required-now) Why this is required now
 
-When data is exchanged over the internet, there is a risk of interception and modification, known as a man-in-the-middle attack. To protect against this, AppSumo includes security measures in every webhook sent to partners.
+Automated attack tools, including AI agents, make it cheap to forge a webhook or to replay one that was sent before. A forged `activate` gives someone a free license. A replayed `activate` can switch a refunded license back on.
 
-![Man-in-the-middle](/assets/img/webhook-Man-in-the-middle.33780565.png)
+So AppSumo now requires this for every listing, new or revised:
 
-### [#](#message-authenticity) Message Authenticity
+*   verify the signature of every webhook, and
+*   refuse a webhook that is more than **5 minutes** old (or 5 minutes in the future).
 
-Each webhook from AppSumo contains two security headers that help validate the integrity of the message, ensuring it has not been altered.
+AppSumo's QA check sends a webhook with a bad signature and a correctly signed webhook dated 10 minutes ago. **If your server accepts either one, the listing fails QA.** If you built your handler earlier without these checks, add them now.
 
-![Message-Authenticity](/assets/img/webhook-Message-Authenticity.6fe02fb0.png)
+## [#](#the-rules) The rules
 
-## [#](#hmac-sha256) HMAC SHA256
+#
 
-AppSumo uses the HMAC SHA256 algorithm, which creates a secure, one-way encryption to verify that the received data is exactly as sent.
+Rule
 
-*   **How It Works:**
-    *   AppSumo and the partner share an API Key used for both encryption and API requests.
-    *   AppSumo creates a message by combining a timestamp with the request body and encrypts it using the shared API Key _(See [API: Getting started](/api/api__getting_started.html))_
-    *   This encrypted message (SHA) is sent to the partner in the HTTP header `X-Appsumo-Signature`.
-    *   The timestamp is sent in the HTTP header `X-Appsumo-Timestamp`, and the data is sent in unencrypted JSON format in the request body.
-*   **Validation Process:**
-    *   The partner receives the timestamp and data, combines them to form a single message, and encrypts it using the API Key.
-    *   The partner then compares the generated SHA with the value in `X-Appsumo-Signature`.
-    *   If they match, the request is confirmed as authentic and unmodified.
+What to do
 
-## [#](#verifying-webhook-requests-optional) Verifying webhook requests (Optional)
+When the check fails
 
-The following codes are example of how an AppSumo Partner can generate the SHA with the data sent by AppSumo and compare both SHA message.
+1
+
+Verify the signature
+
+HMAC-SHA256 of the timestamp and the **raw** request body, with your private key. Compare in constant time.
+
+Answer `401`. Do not process the event.
+
+2
+
+Refuse old and future requests
+
+Reject when `X-Appsumo-Timestamp` is more than 5 minutes (300,000 ms) from your server's clock, either direction.
+
+Answer `401`. Do not process the event.
+
+3
+
+Apply events in order
+
+For each license key, ignore an event that is older than the last event you applied. Compare `created_at`.
+
+Answer `200` with `"success": true`. The event is handled; nothing changes.
+
+4
+
+Make every handler idempotent
+
+The same event can arrive more than once. A repeat must give the same result.
+
+Answer `200` with `"success": true`.
+
+5
+
+Answer only after the change is saved
+
+`200` with `"success": true` only when the event is applied.
+
+On your own error, answer `5xx`. AppSumo sends it again.
+
+6
+
+Keep the key secret
+
+HTTPS only. Never log the signature header, your private key or full request bodies.
+
+Rotate the key if it leaks.
+
+## [#](#how-appsumo-signs-a-webhook) How AppSumo signs a webhook
+
+Every webhook, including test webhooks, has two headers:
+
+Header
+
+Value
+
+Example
+
+`X-Appsumo-Timestamp`
+
+The time AppSumo sent this request, in **milliseconds** since the Unix epoch, as decimal digits.
+
+`1763560000000`
+
+`X-Appsumo-Signature`
+
+HMAC-SHA256 of the message below, as 64 **lowercase hex** characters.
+
+`5f0c…e91a`
+
+The signed message is the `X-Appsumo-Timestamp` value followed directly by the raw request body, with nothing between them:
+
+```text
+message   = X-Appsumo-Timestamp + raw request body
+signature = lowercase_hex( HMAC_SHA256( key = your private key, message ) )
+```
+
+*   **The key** is your private key: the API key on your product's **Redemption** page in the [AppSumo Partner Portal (opens new window)](https://partners.appsumo.com/portal). It is the same key you send in `X-AppSumo-Licensing-Key` to the Licensing API _(See [API: Getting started](/api/api__getting_started.html))_.
+*   **The body** must be the exact bytes AppSumo sent. Read it **before** you parse the JSON. If your framework parses the JSON and you encode it again, the spacing, key order or escapes can change, and the signature does not match.
+*   **Each delivery is signed again with the current time.** This includes retries. So a real webhook is never more than a few seconds old when it arrives, and the 5-minute window never refuses a real retry.
+
+Where to get the raw body:
+
+Framework
+
+Raw body
+
+Express
+
+`express.raw({ type: '*/*' })` on the webhook route, then `req.body` (a `Buffer`). Not `express.json()`.
+
+Next.js (route handler)
+
+`Buffer.from(await request.arrayBuffer())`
+
+Flask
+
+`request.get_data()`
+
+Django
+
+`request.body`
+
+Laravel
+
+`$request->getContent()`
+
+Plain PHP
+
+`file_get_contents('php://input')`
+
+Go `net/http`
+
+`io.ReadAll(r.Body)`
+
+## [#](#verify-the-signature-and-the-timestamp) Verify the signature and the timestamp
+
+Both checks are **required**. Do them before you read anything from the body.
+
+1.  Read the raw body, `X-Appsumo-Timestamp` and `X-Appsumo-Signature`.
+2.  Refuse the request if the timestamp is not a number, or if it is more than 5 minutes from your server's clock in either direction. Keep your server's clock in sync (NTP).
+3.  Compute the HMAC-SHA256 of `timestamp + raw body` with your private key, as lowercase hex.
+4.  Compare it with `X-Appsumo-Signature` using a constant-time compare (`crypto.timingSafeEqual`, `hmac.compare_digest`, `hash_equals`, `hmac.Equal`). A normal `==` leaks timing.
+5.  If any check fails, answer `401` and stop. Refuse the request if your private key is not set: an empty key is a key anyone can sign with.
+
+Each example below is a complete webhook handler. Set the `APPSUMO_PRIVATE_KEY` environment variable to your private key.
 
 ##### Python
 
 ```
 import hashlib
 import hmac
+import json
+import os
+import time
+
+from flask import Flask, jsonify, request
+
+MAX_AGE_MS = 5 * 60 * 1000  # 5 minutes, either direction
 
 
-def main():
-  # The Partner finds their Api Key in their Partner Portal along with their Partner Secrets.
-  api_key = "c73455d8-0f64-4354-bd64-1f454a227104"
-
-  # Get from X-Appsumo-Timestamp http header
-  timestamp = 1625165884119
-
-  # Get from X-Appsumo-Signature http header
-  sha = "0da6df1c6e242c1ee2ae833c8f1e284411d40ca5246968dee9419b7da8eb67e3"
-
-  # Get from request body
-  body = '{"license_key":"3794577c-3dbc-11ec-9bbc-0242ac130002","event":"purchase","status":"active","event_timestamp":1318781876406,"test":false}'
-
-  # build the message
-  message = "{}{}".format(timestamp, body)
-
-  # Generate sha
-  signature = hmac.new(
-      key=bytes(api_key, 'utf-8'),
-      msg=bytes(message, 'utf-8'),
-      digestmod=hashlib.sha256
-  ).hexdigest()
-
-  # compare generated signature with the one received from X-Appsumo-Signature
-  # to make sure it is a trusted request
-  print(signature == sha)
+def verify_appsumo_webhook(raw_body, timestamp, signature, private_key, now_ms=None):
+    """True only when the request is signed with your private key and was sent
+    within 5 minutes of your server's clock. raw_body is the body as bytes,
+    exactly as received."""
+    if not private_key or not signature or not signature.isascii():
+        return False
+    if not (timestamp.isascii() and timestamp.isdigit() and len(timestamp) <= 16):
+        return False
+    if now_ms is None:
+        now_ms = int(time.time() * 1000)
+    if abs(now_ms - int(timestamp)) > MAX_AGE_MS:
+        return False  # a replayed request, or a wrong clock
+    message = timestamp.encode() + raw_body
+    expected = hmac.new(private_key.encode(), message, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)  # constant-time compare
 
 
-if __name__ == '__main__':
-  main()
+app = Flask(__name__)
+
+
+@app.post("/webhooks/appsumo")
+def appsumo_webhook():
+    raw_body = request.get_data()  # the raw bytes: verify BEFORE parsing JSON
+    if not verify_appsumo_webhook(
+        raw_body,
+        request.headers.get("X-Appsumo-Timestamp", ""),
+        request.headers.get("X-Appsumo-Signature", ""),
+        os.environ.get("APPSUMO_PRIVATE_KEY", ""),
+    ):
+        return jsonify(success=False), 401
+
+    event = json.loads(raw_body)
+    # Apply the event here. See "Apply events in order, and only once".
+    # Answer success only after the change is saved.
+    return jsonify(success=True, event=event["event"])
 ```
 
 ##### Node.js
 
 ```
 const crypto = require('crypto');
+const express = require('express');
 
-// The Partner finds their Api Key in their Partner Portal along with their Partner Secrets.
-const apiKey = "c73455d8-0f64-4354-bd64-1f454a227104";
+const MAX_AGE_MS = 5 * 60 * 1000; // 5 minutes, either direction
 
-// Get from X-Appsumo-Timestamp http header
-const timestamp = 1625165884119;
-// Get from X-Appsumo-Signature http header
-const sha = "0da6df1c6e242c1ee2ae833c8f1e284411d40ca5246968dee9419b7da8eb67e3";
-// Get from request body
-const body = '{"license_key":"3794577c-3dbc-11ec-9bbc-0242ac130002","event":"purchase","status":"active","event_timestamp":1318781876406,"test":false}';
+// True only when the request is signed with your private key and was sent
+// within 5 minutes of your server's clock. rawBody is a Buffer, exactly as received.
+function verifyAppSumoWebhook(rawBody, timestamp, signature, privateKey, nowMs = Date.now()) {
+  if (!privateKey || !Buffer.isBuffer(rawBody) || typeof signature !== 'string') return false;
+  if (typeof timestamp !== 'string' || !/^\d{1,16}$/.test(timestamp)) return false;
+  if (Math.abs(nowMs - Number(timestamp)) > MAX_AGE_MS) return false; // a replayed request, or a wrong clock
 
-// build the message
-const message = `${timestamp}${body}`;
+  const expected = Buffer.from(
+    crypto.createHmac('sha256', privateKey)
+      .update(Buffer.concat([Buffer.from(timestamp), rawBody]))
+      .digest('hex'),
+  );
+  const received = Buffer.from(signature);
+  // Constant-time compare. timingSafeEqual needs equal lengths.
+  return received.length === expected.length && crypto.timingSafeEqual(received, expected);
+}
 
-const signature = crypto.createHmac('SHA256', apiKey)
-    .update(message)
-    .digest('hex');
+const app = express();
 
-console.log(signature === sha);
+// express.raw() keeps the exact bytes AppSumo sent. Do not use express.json()
+// on this route: re-encoded JSON does not match the signature.
+app.post('/webhooks/appsumo', express.raw({ type: '*/*' }), (req, res) => {
+  const ok = verifyAppSumoWebhook(
+    req.body,
+    req.get('X-Appsumo-Timestamp'),
+    req.get('X-Appsumo-Signature'),
+    process.env.APPSUMO_PRIVATE_KEY,
+  );
+  if (!ok) return res.status(401).json({ success: false });
+
+  const event = JSON.parse(req.body.toString('utf8'));
+  // Apply the event here. See "Apply events in order, and only once".
+  // Answer success only after the change is saved.
+  return res.json({ success: true, event: event.event });
+});
+
+app.listen(3000);
 ```
 
 ##### Go
@@ -105,32 +257,84 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
 )
 
+const maxAge = 5 * time.Minute // either direction
+
+// verifyAppSumoWebhook is true only when the request is signed with your
+// private key and was sent within 5 minutes of your server's clock.
+// rawBody is the request body exactly as received.
+func verifyAppSumoWebhook(rawBody []byte, timestamp, signature, privateKey string, now time.Time) bool {
+	if privateKey == "" || len(timestamp) == 0 || len(timestamp) > 16 {
+		return false
+	}
+	for _, c := range timestamp {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	ms, err := strconv.ParseInt(timestamp, 10, 64)
+	if err != nil {
+		return false
+	}
+	age := now.Sub(time.UnixMilli(ms))
+	if age > maxAge || age < -maxAge {
+		return false // a replayed request, or a wrong clock
+	}
+	mac := hmac.New(sha256.New, []byte(privateKey))
+	mac.Write([]byte(timestamp))
+	mac.Write(rawBody)
+	expected := hex.EncodeToString(mac.Sum(nil))
+	return hmac.Equal([]byte(expected), []byte(signature)) // constant-time compare
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func appsumoWebhook(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false})
+		return
+	}
+	// The raw bytes: verify BEFORE parsing JSON.
+	rawBody, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false})
+		return
+	}
+	if !verifyAppSumoWebhook(rawBody,
+		r.Header.Get("X-Appsumo-Timestamp"),
+		r.Header.Get("X-Appsumo-Signature"),
+		os.Getenv("APPSUMO_PRIVATE_KEY"),
+		time.Now()) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false})
+		return
+	}
+
+	var event struct {
+		Event string `json:"event"`
+	}
+	if err := json.Unmarshal(rawBody, &event); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"success": false})
+		return
+	}
+	// Apply the event here. See "Apply events in order, and only once".
+	// Answer success only after the change is saved.
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "event": event.Event})
+}
+
 func main() {
-	// The Partner finds their Api Key in their Partner Portal along with their Partner Secrets.
-	apiKey := "c73455d8-0f64-4354-bd64-1f454a227104"
-
-	// Get from X-Appsumo-Timestamp http header
-	timestamp := 1625165884119
-
-	// Get from X-Appsumo-Signature http header
-	sha := "0da6df1c6e242c1ee2ae833c8f1e284411d40ca5246968dee9419b7da8eb67e3"
-
-	// Get from request body
-	body := `{"license_key":"3794577c-3dbc-11ec-9bbc-0242ac130002","event":"purchase","status":"active","event_timestamp":1318781876406,"test":false}`
-
-	// build the message
-	message := fmt.Sprintf("%d%s", timestamp, body)
-
-	// Generate sha
-	apiKeyByte := []byte(apiKey)
-	data := []byte(message)
-	h := hmac.New(sha256.New, apiKeyByte)
-	h.Write(data)
-	signature := hex.EncodeToString(h.Sum(nil))
-	fmt.Println(signature == sha)
+	http.HandleFunc("/webhooks/appsumo", appsumoWebhook)
+	_ = http.ListenAndServe(":3000", nil)
 }
 ```
 
@@ -138,24 +342,241 @@ func main() {
 
 ```
 <?php
-  // The Partner finds their Api Key in their Partner Portal along with their Partner Secrets.
-  $api_key = 'c73455d8-0f64-4354-bd64-1f454a227104';
+// AppSumo sends a POST request to this script.
 
-  // Get from X-Appsumo-Timestamp http header
-  $timestamp = 1625165884119;
+const MAX_AGE_MS = 5 * 60 * 1000; // 5 minutes, either direction
 
-  // Get from X-Appsumo-Signature http header
-  $sha = '0da6df1c6e242c1ee2ae833c8f1e284411d40ca5246968dee9419b7da8eb67e3';
+// True only when the request is signed with your private key and was sent
+// within 5 minutes of your server's clock. $rawBody is the body exactly as received.
+function verify_appsumo_webhook(string $rawBody, string $timestamp, string $signature, string $privateKey, ?int $nowMs = null): bool
+{
+    if ($privateKey === '' || $signature === '' || !preg_match('/^[0-9]{1,16}$/', $timestamp)) {
+        return false;
+    }
+    $nowMs = $nowMs ?? (int) floor(microtime(true) * 1000);
+    if (abs($nowMs - (int) $timestamp) > MAX_AGE_MS) {
+        return false; // a replayed request, or a wrong clock
+    }
+    $expected = hash_hmac('sha256', $timestamp . $rawBody, $privateKey);
+    return hash_equals($expected, $signature); // constant-time compare
+}
 
-  // Get from request body
-  $body = '{"license_key":"3794577c-3dbc-11ec-9bbc-0242ac130002","event":"purchase","status":"active","event_timestamp":1318781876406,"test":false}';
+$rawBody = file_get_contents('php://input'); // the raw bytes: verify BEFORE json_decode
+$ok = verify_appsumo_webhook(
+    $rawBody,
+    $_SERVER['HTTP_X_APPSUMO_TIMESTAMP'] ?? '',
+    $_SERVER['HTTP_X_APPSUMO_SIGNATURE'] ?? '',
+    getenv('APPSUMO_PRIVATE_KEY') ?: ''
+);
 
-  // build the message
-  $message = "$timestamp$body";
-  $signature = hash_hmac('sha256', $message, $api_key);
+header('Content-Type: application/json');
+if (!$ok) {
+    http_response_code(401);
+    echo json_encode(['success' => false]);
+    exit;
+}
 
-  echo $signature === $sha;
-?>
+$event = json_decode($rawBody, true);
+// Apply the event here. See "Apply events in order, and only once".
+// Answer success only after the change is saved.
+echo json_encode(['success' => true, 'event' => $event['event']]);
 ```
+
+### [#](#check-your-code-with-a-known-example) Check your code with a known example
+
+Sign these exact inputs with your code. If it does not give the signature below, your code does not sign webhooks the way AppSumo does.
+
+Input
+
+Value
+
+Private key
+
+`c73455d8-0f64-4354-bd64-1f454a227104`
+
+`X-Appsumo-Timestamp`
+
+`1625165884119`
+
+Raw body
+
+```
+{"license_key":"3794577c-3dbc-11ec-9bbc-0242ac130002","event":"purchase","event_timestamp":1625165884119,"created_at":1625165884100,"license_status":"inactive","tier":1,"extra":{"reason":"Purchased by customer"}}
+```
+
+`X-Appsumo-Signature`
+
+```
+461692dfb71bd544a78f38c5896886a7c3326611d55d15dc5f5231c6a377e5c3
+```
+
+Each example below prints `true`. It checks only the signature: this timestamp is years old, so the 5-minute check in your handler refuses it.
+
+Python Node.js Go PHP ![copy-image](/assets/img/copy.07609553.svg) Copy
+
+```python
+import hashlib
+import hmac
+
+private_key = "c73455d8-0f64-4354-bd64-1f454a227104"
+timestamp = "1625165884119"
+raw_body = b'{"license_key":"3794577c-3dbc-11ec-9bbc-0242ac130002","event":"purchase","event_timestamp":1625165884119,"created_at":1625165884100,"license_status":"inactive","tier":1,"extra":{"reason":"Purchased by customer"}}'
+expected = "461692dfb71bd544a78f38c5896886a7c3326611d55d15dc5f5231c6a377e5c3"
+
+signature = hmac.new(private_key.encode(), timestamp.encode() + raw_body, hashlib.sha256).hexdigest()
+print(hmac.compare_digest(signature, expected))  # True
+```
+
+## [#](#apply-events-in-order-and-only-once) Apply events in order, and only once
+
+AppSumo retries a webhook that your server did not accept, up to 5 times _(See [Retries](/webhook/webhook__connect.html#retries))_. So:
+
+*   **The same event can arrive more than once.** Applying it twice must give the same result as applying it once. For example, an `activate` for a license that is already active changes nothing and answers `"success": true`. AppSumo's QA check sends the same `activate` twice.
+*   **An older event can arrive after a newer one.** For example: the `activate` fails because your server is down, the customer gets a refund, the `deactivate` arrives, and then the retry of the old `activate` arrives. If you apply that `activate`, the refunded customer gets the product again.
+
+To stop this, for each `license_key`, save the `created_at` of the last event you applied. When an event arrives with a **smaller** `created_at` for the same `license_key`, do not apply it, and answer `200` with `"success": true` so AppSumo stops retrying it.
+
+Field
+
+Meaning
+
+Use it for ordering?
+
+`created_at`
+
+The time AppSumo created the event, in milliseconds. It does not change when AppSumo retries.
+
+**Yes**
+
+`event_timestamp`
+
+The time AppSumo sent this delivery, in milliseconds. It changes on every retry.
+
+**No.** A retry of an old event has a new `event_timestamp`.
+
+`X-Appsumo-Timestamp`
+
+The time this request was signed. Use it only for the 5-minute check.
+
+**No**
+
+Two different events for one `license_key` can share a `created_at`. For example, an add-on bought for a parent deal that is already active gets a `purchase` and an `activate` created in the same millisecond. Break a tie by the event's rank:
+
+Rank
+
+Events
+
+0
+
+`purchase`
+
+1
+
+`activate`, `upgrade`, `downgrade`, `migrate`
+
+2
+
+`deactivate`
+
+Apply an event when its `(created_at, rank)` is the same as or later than the last one you applied for that `license_key`. On a full tie, apply it: a repeat of the same event changes nothing, and a different event of the same rank (for example an add-on's `migrate`) still takes effect. A tie between `activate` and `deactivate` keeps the license inactive, so a refund always wins.
+
+One way to do it is a single conditional update, so two deliveries at the same time cannot both win:
+
+```sql
+UPDATE appsumo_licenses
+   SET status = :status, tier = :tier,
+       last_event_created_at = :created_at, last_event_rank = :rank
+ WHERE license_key = :license_key
+   AND (last_event_created_at IS NULL
+        OR last_event_created_at < :created_at
+        OR (last_event_created_at = :created_at AND last_event_rank <= :rank));
+```
+
+If you add these columns to a table that already has licenses, fill them for every existing key before the new handler goes live, with the `created_at` and the rank of the last event you applied to that key. If you did not save that event, do not put in a time of your own: a local time can be later than an event that is still being retried, and that event is then skipped. Leave those rows empty, and once AppSumo has stopped retrying older events _(See [Retries](/webhook/webhook__connect.html#retries))_, compare each of them with AppSumo's state from [`GET /v2/licenses/:license_key`](/api/api__license.html) and correct any license whose status is different.
+
+For an `upgrade` or `downgrade`, the event has a new `license_key`. Find the account by `prev_license_key`, save the new key and tier with the event's `created_at`, and mark the old key inactive. AppSumo also sends a `deactivate` for the old key as its own event; applying it again changes nothing.
+
+## [#](#answer-correctly-and-quickly) Answer correctly and quickly
+
+Situation
+
+Answer
+
+The signature or the timestamp check fails
+
+`401` (or `403`). Do not process the event.
+
+The event is applied, or was applied before, or is older than the last one applied
+
+`200` with `{"success": true, "event": "<event>"}`
+
+Your own error (for example, your database is down)
+
+`5xx`. AppSumo sends the event again later.
+
+*   Answer `"success": true` only after the change is saved. AppSumo marks the license as active or inactive on its side when you answer `"success": true`.
+*   Answer within 10 seconds. AppSumo stops waiting after 30 seconds and retries. Do slow work, such as sending email, after you answer.
+*   Use `401` or `403` for a failed check, not `200` with `"success": false`. During a planned key rotation, AppSumo sends a webhook refused with `400`, `401` or `403` again at once, signed with your old key, so you do not miss events while you deploy the new key.
+
+## [#](#keep-your-private-key-secret) Keep your private key secret
+
+*   Use an `https://` webhook URL. Over plain `http://`, anyone on the network path can read and change the request.
+*   Keep the private key in an environment variable or a secret manager. Never put it in source code, in a repository or in code that runs in a browser.
+*   Never log the `X-Appsumo-Signature` header, your private key or full request bodies. Log the `license_key`, the `event` and your answer.
+*   If the key leaks, rotate it at once _(See [How do I rotate my private key or client secret?](/faq/faq__other.html#how-do-i-rotate-my-private-key-or-client-secret))_.
+
+## [#](#what-appsumo-s-qa-check-tests) What AppSumo's QA check tests
+
+The QA check plays a full test customer through your webhook URL with test license keys. These are the webhook steps, in order:
+
+Step
+
+What AppSumo sends
+
+A pass
+
+`activate`
+
+A signed `activate` for a test license key.
+
+`2xx` with `"success": true`. The key is active in your database.
+
+`activate_again`
+
+The same `activate` again.
+
+`2xx` with `"success": true`. Nothing changes: the handler is idempotent.
+
+`bad_signature`
+
+An `activate` signed with a key that is not yours.
+
+Your server refuses it: `401` or `403`.
+
+`stale_timestamp`
+
+An `activate` correctly signed, with `X-Appsumo-Timestamp` 10 minutes in the past.
+
+Your server refuses it: `401` or `403`.
+
+`upgrade`
+
+An `upgrade` with a new `license_key`, and `prev_license_key` set to the active key.
+
+`2xx` with `"success": true`. The new key is active with the new tier. The old key is inactive.
+
+`downgrade`
+
+A `downgrade` with a new `license_key`, and `prev_license_key` set to the upgraded key.
+
+`2xx` with `"success": true`. The new key is active with the new tier. The old key is inactive.
+
+`deactivate`
+
+A `deactivate` for the downgraded key.
+
+`2xx` with `"success": true`. The key is inactive.
+
+If your server accepts the `bad_signature` or the `stale_timestamp` request, the listing fails QA. The check also tests your redirect URL, your private key, the OAuth flow and how fast your server answers.
 
 ← [Connect to AppSumo](/webhook/webhook__connect.html) [Overview](/api/api__overview.html) →

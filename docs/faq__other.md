@@ -29,7 +29,7 @@ Open your listing in the [AppSumo Partner Portal (opens new window)](https://par
 
 There are two ways to rotate:
 
-1.  **Keys leaked (recommended).** The old key stops working the moment you rotate. Webhooks that fail while you update your server are retried every 5 minutes for about 25 minutes, so deploy the new key within 20 minutes.
+1.  **Keys leaked (recommended).** The old key stops working the moment you rotate. Webhooks that fail while you update your server are retried up to 5 times, about every 5 minutes, for about 25 minutes _(See [Retries](/webhook/webhook__connect.html#retries))_, so deploy the new key as soon as you rotate.
 2.  **Planned rotation.** The old key keeps working for 60 minutes, then stops. You can end it earlier with **Stop old key now**. While both keys work, a webhook your server refuses with 400, 401 or 403 is re-sent at once signed with the old key, so you don't miss events while you deploy.
 
 After you deploy, use the test buttons on the same page (**Send test webhook**, **Check private key**, **Test OAuth**) to confirm the new key works. Rotating the OAuth client secret never changes your client ID.
