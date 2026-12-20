@@ -2,6 +2,10 @@
 
 # [#](#getting-started) Getting started
 
+We recommend Sign in with AppSumo for new listings
+
+This section is the OAuth flow at `https://appsumo.com/openid/`. It keeps working, for existing and new listings. With [Sign in with AppSumo](/sign-in/sign-in__overview.html), buyers arrive in your app signed in, with their license attached, and you need no sign-up form.
+
 ## [#](#prerequisites) Prerequisites
 
 1.  **Approved AppSumo Application:** Your product must be approved on AppSumo.
@@ -18,13 +22,16 @@ To add a Redirect URL, visit the [AppSumo Partner Portal (opens new window)](htt
 
 ![Oauth Redirect Config](/assets/img/oauth_redirect_config.fe888aac.png)
 
-**Important:** Ensure that the validated OAuth Redirect URL in AppSumo aligns with the URL on your backend where you want to direct new customers to complete required information and finalize the sign-up process, including providing their email and new account password.
+**Important:** The OAuth Redirect URL is your callback: it swaps the `code` and reads the license, then signs the customer in to the account that holds that license, or creates one.
 
 ### [#](#best-practice-example) Best practice example:
 
-Upon completing a `purchase` on AppSumo, users will `activate` their license and be **redirected to the sign-up page you provided in your OAuth configuration**. On this page, they will input their email, password, and any required details to create an account, ensuring they receive the correct license `tier` and associated feature limits.
+Upon completing a `purchase` on AppSumo, users `activate` their license and come back to your OAuth Redirect URL. Your server reads their license there (see [Connecting to AppSumo](/licensing/licensing__connect.html)):
 
-![](/assets/img/best-practice-redirect-url.d1325580.jpg)
+*   **The license key is already on an account:** sign that account in.
+*   **The license key is not on an account yet:** your webhook handler has usually saved the key already, so check for the account, not for the key. Create the account with the license's `tier`, link the license to it and sign it in. Ask only for what your product cannot work without, plus a way to sign in again (an email, and a password or an emailed link): the OAuth flow at `/openid/` runs once, at activation, so it cannot sign the customer in later. With [Sign in with AppSumo](/sign-in/sign-in__overview.html) the customer needs no password: they sign in with their AppSumo account every time, and your app gets a stable `sub` and their verified email in the same exchange.
+
+Never link the license to an existing account by email alone. If the customer says they already have an account, ask them to sign in to it (or confirm a code sent to its email) once, then link the license.
 
 ## [#](#testing) Testing
 

@@ -480,6 +480,10 @@ Events
 
 Apply an event when its `(created_at, rank)` is the same as or later than the last one you applied for that `license_key`. On a full tie, apply it: a repeat of the same event changes nothing, and a different event of the same rank (for example an add-on's `migrate`) still takes effect. A tie between `activate` and `deactivate` keeps the license inactive, so a refund always wins.
 
+The subscription events `renewed` and `past_due` never change the tier or the license status, so they have no rank and stay out of this check. Do not compare them with the saved `created_at`, and do not let them move it. Otherwise a `renewed` could make you skip an older `upgrade` that is still being retried, and a newer `past_due` could make you skip a retried `renewed`, so its period is never credited. Credit a `renewed` once per license and `subscription.current_period_end` instead, and keep the subscription's status apart from the tier _(See [Subscription events](/webhook/webhook__connect.html#subscription-events))_.
+
+If an `upgrade` and a `downgrade` for the same `license_key` share a `created_at` (for example a subscription that starts and ends on one key), their rank cannot order them. Read the license's current `tier` from [`GET /v2/licenses/:license_key`](/api/api__license.html) instead of choosing either.
+
 One way to do it is a single conditional update, so two deliveries at the same time cannot both win:
 
 ```sql
@@ -494,7 +498,10 @@ UPDATE appsumo_licenses
 
 If you add these columns to a table that already has licenses, fill them for every existing key before the new handler goes live, with the `created_at` and the rank of the last event you applied to that key. If you did not save that event, do not put in a time of your own: a local time can be later than an event that is still being retried, and that event is then skipped. Leave those rows empty, and once AppSumo has stopped retrying older events _(See [Retries](/webhook/webhook__connect.html#retries))_, compare each of them with AppSumo's state from [`GET /v2/licenses/:license_key`](/api/api__license.html) and correct any license whose status is different.
 
-For an `upgrade` or `downgrade`, the event has a new `license_key`. Find the account by `prev_license_key`, save the new key and tier with the event's `created_at`, and mark the old key inactive. AppSumo also sends a `deactivate` for the old key as its own event; applying it again changes nothing.
+An `upgrade` or `downgrade` comes in two kinds. Tell them apart by comparing `prev_license_key` with `license_key` _(See [Upgrade events](/webhook/webhook__connect.html#upgrade-events))_:
+
+*   **Lifetime tier change: `prev_license_key` is a different key.** The event has a new `license_key`. Find the account by `prev_license_key`, save the new key and tier with the event's `created_at`, and mark the old key inactive. AppSumo also sends a `deactivate` for the old key as its own event; applying it again changes nothing.
+*   **A subscription on top of a lifetime license starts or ends: `prev_license_key` equals `license_key`.** The key stays the same and no `deactivate` follows. Find the account by `license_key` and save the new tier with the event's `created_at`. Do not mark any key inactive: the key you would mark is the customer's only key _(See [Subscription events](/webhook/webhook__connect.html#subscription-events))_.
 
 ## [#](#answer-correctly-and-quickly) Answer correctly and quickly
 
@@ -576,6 +583,8 @@ A `downgrade` with a new `license_key`, and `prev_license_key` set to the upgrad
 A `deactivate` for the downgraded key.
 
 `2xx` with `"success": true`. The key is inactive.
+
+The QA check uses a lifetime license, so its `upgrade` and `downgrade` each have a new `license_key`. A subscription's `upgrade` and `downgrade` keep the same key: test them with the Partner Portal's test events _(See [Test webhook events](/webhook/webhook__connect.html#test-webhook-events))_.
 
 If your server accepts the `bad_signature` or the `stale_timestamp` request, the listing fails QA. The check also tests your redirect URL, your private key, the OAuth flow and how fast your server answers.
 

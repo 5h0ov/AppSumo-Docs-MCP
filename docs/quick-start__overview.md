@@ -26,7 +26,7 @@ This guide walks you through setting up your product on AppSumo, including confi
 
 After a user authorizes your application on AppSumo via OAuth, they are redirected back to your app with an `authorization code` in the URL.
 
-**Important:** Ensure that the validated OAuth Redirect URL in AppSumo aligns with the URL on your backend where you want to direct new customers to complete required information and finalize the sign-up process, including providing their email and new account password.
+**Important:** The OAuth Redirect URL is your callback. It reads the customer's license and signs them in to the account that holds it, or creates that account. For new listings, use [Sign in with AppSumo](/sign-in/sign-in__overview.html): buyers arrive signed in with their AppSumo account, so you need no sign-up form and no new password.
 
 See [User login (OAuth)](/licensing/licensing__overview.html) for more information.
 

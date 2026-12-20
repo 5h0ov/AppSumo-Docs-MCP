@@ -63,11 +63,12 @@ import (
 )
 
 type licenseResponse struct {
-	LicenseKey string    `json:"license_key"`
-	Status     string    `json:"status"`
-	Tier       int8      `json:"tier"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	LicenseKey      string    `json:"license_key"`
+	Status          string    `json:"status"`
+	Tier            int8      `json:"tier"`
+	PartnerPlanName string    `json:"partner_plan_name"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 func main() {
@@ -133,12 +134,15 @@ curl -X GET \
   "size": 1,
   "items": [{
     "license_key": "1ed6fdd3-f772-4b91-b12d-efb772d23cc0",
-    "license_redemption_url":"https://appsumo.com/licensing/a81169a1-eb05-4db8-8d65-2d1a8d5af719/redeem/",
-    "license_change_plan_url":"https://appsumo.com/licensing/a81169a1-eb05-4db8-8d65-2d1a8d5af719/change_plan/",
+    "user_fingerprint": "fc41e49f8655305031eddc111e3c5a4fca1bdf439b7a6a544c5660b662bf1c7f",
+    "license_redemption_url": "https://appsumo.com/licensing/a81169a1-eb05-4db8-8d65-2d1a8d5af719/redeem/",
+    "license_change_plan_url": "https://appsumo.com/licensing/a81169a1-eb05-4db8-8d65-2d1a8d5af719/change_plan/",
     "status": "active",
     "tier": 1,
     "created_at": "2022-03-29T17:21:57.444033Z",
-    "updated_at": "2022-03-29T17:23:14.791672Z"
+    "updated_at": "2022-03-29T17:23:14.791672Z",
+    "unit_quantity": 1,
+    "partner_plan_name": "Basic Plan"
   }]
 }
 ```
@@ -179,16 +183,18 @@ response = requests.get(url, headers=headers)
   "items": [{
     "event_id": 33,
     "event": "purchase",
+    "webhook": "purchase",
     "tier": 1,
     "license_key": "2191a2c1-01a9-4060-8067-1b466484f21b",
+    "user_fingerprint": "fc41e49f8655305031eddc111e3c5a4fca1bdf439b7a6a544c5660b662bf1c7f",
     "responses": {
-      "size": 10,
+      "size": 1,
       "items": [{
         "webhook_id": 5,
         "event": "purchase",
         "license_key": "2191a2c1-01a9-4060-8067-1b466484f21b",
         "request_header": "",
-        "request_body": "{\"license_key\":\"2191a2c1-01a9-4060-8067-1b466484f21b\",\"event\":\"purchase\",\"license_status\":\"inactive\",\"event_timestamp\":1650488393814}",
+        "request_body": "{\"license_key\":\"2191a2c1-01a9-4060-8067-1b466484f21b\",\"event\":\"purchase\",\"event_timestamp\":1650488393814,\"created_at\":1650488393797,\"license_status\":\"inactive\",\"tier\":1,\"extra\":{\"reason\":\"Purchased\"},\"partner_plan_name\":\"Basic Plan\",\"unit_quantity\":1}",
         "response_status": 404,
         "response_body": "Not Found",
         "response_time": 208,
@@ -197,7 +203,12 @@ response = requests.get(url, headers=headers)
         "created_at": "2022-04-20T20:59:54.023683Z",
         "updated_at": "2022-04-20T20:59:54.023683Z"
       }]
-    }
+    },
+    "created_at": "2022-04-20T20:59:53.797Z",
+    "updated_at": "2022-04-20T20:59:54.023683Z",
+    "extra": "{\"reason\":\"Purchased\"}",
+    "unit_quantity": 1,
+    "partner_plan_name": "Basic Plan"
   }]
 }
 ```
@@ -257,11 +268,12 @@ import (
 )
 
 type licenseResponse struct {
-	LicenseKey string    `json:"license_key"`
-	Status     string    `json:"status"`
-	Tier       int8      `json:"tier"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	LicenseKey      string    `json:"license_key"`
+	Status          string    `json:"status"`
+	Tier            int8      `json:"tier"`
+	PartnerPlanName string    `json:"partner_plan_name"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 func main() {
@@ -325,12 +337,15 @@ curl -X GET \
 ```json
 {
   "license_key": "2191a2c1-01a9-4060-8067-1b466484f21b",
-  "license_redemption_url":"https://appsumo.com/licensing/a81169a1-eb05-4db8-8d65-2d1a8d5af719/redeem/",
-  "license_change_plan_url":"https://appsumo.com/licensing/a81169a1-eb05-4db8-8d65-2d1a8d5af719/change_plan/",
+  "user_fingerprint": "fc41e49f8655305031eddc111e3c5a4fca1bdf439b7a6a544c5660b662bf1c7f",
+  "license_redemption_url": "https://appsumo.com/licensing/a81169a1-eb05-4db8-8d65-2d1a8d5af719/redeem/",
+  "license_change_plan_url": "https://appsumo.com/licensing/a81169a1-eb05-4db8-8d65-2d1a8d5af719/change_plan/",
   "status": "inactive",
   "tier": 1,
   "created_at": "2022-04-20T20:59:53.796937Z",
-  "updated_at": "2022-04-20T20:59:53.796937Z"
+  "updated_at": "2022-04-20T20:59:53.796937Z",
+  "unit_quantity": 1,
+  "partner_plan_name": "Basic Plan"
 }
 ```
 
@@ -373,16 +388,18 @@ response = requests.get(url, headers=headers)
   "items": [{
     "event_id": 33,
     "event": "purchase",
+    "webhook": "purchase",
     "tier": 1,
     "license_key": "2191a2c1-01a9-4060-8067-1b466484f21b",
+    "user_fingerprint": "fc41e49f8655305031eddc111e3c5a4fca1bdf439b7a6a544c5660b662bf1c7f",
     "responses": {
-      "size": 10,
+      "size": 1,
       "items": [{
         "webhook_id": 5,
         "event": "purchase",
         "license_key": "2191a2c1-01a9-4060-8067-1b466484f21b",
         "request_header": "",
-        "request_body": "{\"license_key\":\"2191a2c1-01a9-4060-8067-1b466484f21b\",\"event\":\"purchase\",\"license_status\":\"inactive\",\"event_timestamp\":1650488393814}",
+        "request_body": "{\"license_key\":\"2191a2c1-01a9-4060-8067-1b466484f21b\",\"event\":\"purchase\",\"event_timestamp\":1650488393814,\"created_at\":1650488393797,\"license_status\":\"inactive\",\"tier\":1,\"extra\":{\"reason\":\"Purchased\"},\"partner_plan_name\":\"Basic Plan\",\"unit_quantity\":1}",
         "response_status": 404,
         "response_body": "Not Found",
         "response_time": 208,
@@ -391,7 +408,12 @@ response = requests.get(url, headers=headers)
         "created_at": "2022-04-20T20:59:54.023683Z",
         "updated_at": "2022-04-20T20:59:54.023683Z"
       }]
-    }
+    },
+    "created_at": "2022-04-20T20:59:53.797Z",
+    "updated_at": "2022-04-20T20:59:54.023683Z",
+    "extra": "{\"reason\":\"Purchased\"}",
+    "unit_quantity": 1,
+    "partner_plan_name": "Basic Plan"
   }]
 }
 ```
@@ -456,11 +478,12 @@ import (
 )
 
 type licenseResponse struct {
-	LicenseKey string    `json:"license_key"`
-	Status     string    `json:"status"`
-	Tier       int8      `json:"tier"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	LicenseKey      string    `json:"license_key"`
+	Status          string    `json:"status"`
+	Tier            int8      `json:"tier"`
+	PartnerPlanName string    `json:"partner_plan_name"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 func main() {
@@ -529,7 +552,7 @@ curl -X GET \
     "event": "purchase",
     "license_key": "2191a2c1-01a9-4060-8067-1b466484f21b",
     "request_header": "\"content-type\":\"application/json; charset=UTF-8\"",
-    "request_body": "{\"license_key\":\"2191a2c1-01a9-4060-8067-1b466484f21b\",\"event\":\"purchase\",\"license_status\":\"inactive\",\"event_timestamp\":1650488393814}",
+    "request_body": "{\"license_key\":\"2191a2c1-01a9-4060-8067-1b466484f21b\",\"event\":\"purchase\",\"event_timestamp\":1650488393814,\"created_at\":1650488393797,\"license_status\":\"inactive\",\"tier\":1,\"extra\":{\"reason\":\"Purchased\"},\"partner_plan_name\":\"Basic Plan\",\"unit_quantity\":1}",
     "response_status": 404,
     "response_body": "Not Found",
     "response_time": 208,
@@ -540,6 +563,8 @@ curl -X GET \
   }]
 }
 ```
+
+If a product moved to your account from another partner, its older webhooks can hold the other partner's `user_fingerprint`. We show yours in its place. Those records have `"redacted": true`, and their `request_header` has no signature and no timestamp.
 
 ## [#](#status-types) Status types
 
@@ -564,6 +589,200 @@ https://api.licensing.appsumo.com/v2/licenses?page=2&limit=100
 
 This (assuming they exist) will return the second 100 results (100 - 199)
 
+## [#](#license-object) License object
+
+These are the fields of a license in [`/v2/licenses`](#get-v2-licenses) and [`/v2/licenses/:license_key`](#get-licenses-license-key). The examples above leave out the fields that are not set.
+
+Field
+
+Type
+
+Description
+
+When it is sent
+
+`license_key`
+
+string (UUID)
+
+The license key.
+
+Always
+
+`previous_license_key`
+
+string (UUID)
+
+The license key this license replaced. Webhooks call it `prev_license_key`.
+
+After an upgrade or downgrade to another plan
+
+`user_fingerprint`
+
+string
+
+An ID for the customer. It is the same on all the licenses this customer has for the product.
+
+Always
+
+`license_redemption_url`
+
+string
+
+The AppSumo page where the customer activates the license.
+
+Always
+
+`license_change_plan_url`
+
+string
+
+The AppSumo page where the customer changes plan.
+
+Always
+
+`plan_id`
+
+string
+
+An ID for the AppSumo plan. It is a hash, not a name or a number.
+
+Only when AppSumo has turned it on for your product
+
+`status`
+
+string
+
+See [Status types](#status-types).
+
+Always
+
+`tier`
+
+integer
+
+The tier that applies now, including what a live subscription adds.
+
+Always
+
+`created_at`, `updated_at`
+
+string (date and time)
+
+When the license was created and last changed.
+
+Always
+
+`unit_quantity`
+
+integer
+
+The number of units purchased. `1` for a normal plan; a deal add-on can have more.
+
+When a quantity is set
+
+`partner_plan_name`
+
+string
+
+The name of the plan the customer bought, as saved at purchase. Use it to tell your plans apart _(See [Which plan did the customer buy?](/webhook/webhook__connect.html#which-plan-did-the-customer-buy))_.
+
+When the plan had a name at purchase
+
+`addon_parent_license_link_id`
+
+string (UUID)
+
+For a deal add-on: the ID in the parent license's `license_redemption_url`. It is not the parent's license key.
+
+Deal add-ons only
+
+`subscription`
+
+object
+
+See [Subscriptions](#subscriptions).
+
+Licenses with a subscription
+
+## [#](#license-event-object) License event object
+
+These are the fields of an event in [`/v2/licenses/events`](#get-v2-licenses-events) and [`/v2/licenses/:license_key/events`](#get-licenses-license-key-events).
+
+Field
+
+Type
+
+Description
+
+When it is sent
+
+`event_id`
+
+integer
+
+The ID of the event.
+
+Always
+
+`event`
+
+string
+
+What happened to the license. See [Events](#events).
+
+Always
+
+`webhook`
+
+string
+
+The webhook the event sent.
+
+Always
+
+`tier`
+
+integer
+
+The tier sent with the event.
+
+Always
+
+`responses`
+
+object
+
+The webhook requests sent for the event and your server's answers (`size` and `items`).
+
+Always
+
+`created_at`, `updated_at`
+
+string (date and time)
+
+When the event was created and last changed.
+
+Always
+
+`extra`
+
+string
+
+The webhook's `extra` object as JSON **text**. Parse it to read `reason`.
+
+Always
+
+`subscription`
+
+object
+
+The `subscription` object the webhook carried.
+
+Events that sent one
+
+Each event also has `license_key`, `user_fingerprint`, `plan_id`, `unit_quantity`, `partner_plan_name` and `addon_parent_license_link_id` from its license, with the same rules as in the [License object](#license-object).
+
 ## [#](#key-terms) Key terms
 
 ### [#](#license) License
@@ -579,6 +798,19 @@ License events:
 *   `activate` - A license is activated
 *   `deactivate` - A licenses is deactivated
 *   `purchase` - A license is purchased
+*   `upgrade` - A license's tier was raised
+*   `downgrade` - A license's tier was lowered
+*   `migrate` - A deal add-on moved to its parent's new license
+*   `subscribe` - A subscription started on top of the license. Its webhook was an `upgrade` on the same key
+*   `unsubscribe` - A subscription ended. Its webhook was a `downgrade` on the same key, or a `deactivate` when there is no lifetime license underneath
+*   `renewed` - A subscription on the license was paid for a new period (information only)
+*   `past_due` - A subscription's renewal payment failed (information only)
+
+Each event's `webhook` field names the webhook it sent, which differs from `event` only for `subscribe` and `unsubscribe`.
+
+### [#](#subscriptions) Subscriptions
+
+A license with a subscription carries a `subscription` object (`status`, `interval`, `current_period_end` in milliseconds; see [Subscription Object](/webhook/webhook__connect.html#subscription-object)) on the license and on the events that sent one. The license leaves it out once its lifetime tier reaches the subscription's tier: the subscription grants nothing more then. For a license, `tier` is the tier that applies now, including what a live subscription adds.
 
 ### [#](#webhook-reponses) Webhook reponses
 

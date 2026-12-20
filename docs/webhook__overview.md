@@ -18,9 +18,13 @@ AppSumo sends the following webhook events related to your product’s licenses:
 *   `downgrade`: Triggered when a user downgrades their product tier (e.g., Tier 2 to Tier 1).
 *   `migrate` (add-on specific): Triggered during both `upgrade` and `downgrade` events **specifically related to deal add-ons**. This event serves as a ledger record, assuming the association with the newly upgraded or downgraded parent deal has already been established through the `upgrade`/`downgrade` webhook.
 *   `deactivate`: Triggered when a license is deactivated, often due to a refund or cancellation.
+*   `renewed` (subscriptions): Triggered when a subscription's payment for a new period succeeds. Information only: the tier does not change.
+*   `past_due` (subscriptions): Triggered when a subscription's renewal payment fails. Information only: the tier does not change.
 
 ### [#](#test-webhooks) Test Webhooks
 
 Test webhooks validate your webhook URL and include `"test": true` in the `POST` request. These should not trigger actions within your product but should respond successfully to confirm your URL is working.
+
+When your listing can sell subscriptions, the tests also include `renewed`, `past_due` and a subscription's own `upgrade` / `downgrade` (same `license_key`). See [Test webhook events](/webhook/webhook__connect.html#test-webhook-events).
 
 ← [Next steps](/licensing/licensing__next_steps.html) [Getting started](/webhook/webhook__getting_started.html) →

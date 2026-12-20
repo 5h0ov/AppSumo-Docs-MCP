@@ -6,6 +6,10 @@ New: Set up licensing with AI
 
 Drop the AppSumo Licensing skill into Claude Code (or any agentic AI) and it'll wire up your webhook handler, OAuth flow, and license-key storage for you. [Get started →](/quick-start/quick-start__skill.html)
 
+New: Sign in with AppSumo
+
+Buyers can now arrive in your app signed in, with their license attached: no sign-up form, no new password. [Sign in with AppSumo →](/sign-in/sign-in__overview.html)
+
 ## [#](#introduction) Introduction
 
 AppSumo licensing helps customers seamlessly activate their accounts with your product immediately after purchasing on AppSumo.
@@ -44,7 +48,7 @@ When a user purchases your product on AppSumo, they are prompted to activate the
     
 *   **User Scenarios:**
     
-    *   **New User:** If the license key isn't linked to a user, prompt the customer to sign up or log in. Guide new users through registration and apply the license key.
+    *   **New User:** If the license key isn't linked to a user, create the account for it and sign the customer in. Do not link it to an existing account by email alone: ask the customer to sign in to that account once.
     *   **Existing User:** If already associated, log the user in automatically.
 *   **License Deactivation:** If a license needs deactivation, a webhook message will notify your system. Mark the license as invalid but ensure reactivation handling is supported.
     

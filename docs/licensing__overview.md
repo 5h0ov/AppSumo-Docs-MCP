@@ -2,6 +2,10 @@
 
 # [#](#overview) Overview
 
+We recommend Sign in with AppSumo for new listings
+
+This section is the OAuth flow at `https://appsumo.com/openid/`. It keeps working, for existing and new listings. With [Sign in with AppSumo](/sign-in/sign-in__overview.html), buyers arrive in your app signed in, with their license attached, and you need no sign-up form.
+
 OAuth enables AppSumo Partners to utilize our new licensing service.
 
 ## [#](#how-it-works) How it works
@@ -16,4 +20,4 @@ OAuth (**O**pen **Auth**orization) is an open standard for access delegation, co
 
 ([https://wikipedia.org (opens new window)](https://wikipedia.org/))
 
-← [Set up licensing with AI](/quick-start/quick-start__skill.html) [Getting started](/licensing/licensing__getting_started.html) →
+← [Testing and review](/sign-in/sign-in__testing.html) [Getting started](/licensing/licensing__getting_started.html) →

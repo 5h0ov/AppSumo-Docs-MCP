@@ -19,7 +19,7 @@ Anytime a user makes a purchase (or activates/deactivates a license) a webhook i
 
 *   Verify the `X-Appsumo-Signature` header, and answer `401` when it does not match.
 *   Refuse a request whose `X-Appsumo-Timestamp` is more than 5 minutes from your server's clock, and answer `401`.
-*   For each license key, ignore an event older than the last one you applied (compare `created_at`).
+*   For each license key, ignore an event older than the last one you applied (compare `created_at`). The subscription events `renewed` and `past_due` stay out of this check: they neither use it nor move it.
 
 AppSumo's QA check fails a listing that accepts a bad signature or a request dated 10 minutes ago. _(See [Webhook security](/webhook/webhook__security.html))_.
 
@@ -41,6 +41,19 @@ You can identify an add-on webhook by the presence of the `parent_license_key`. 
 
 Looking for a list of webhook definitions? Check out [Webhook Object](#webhook-object) located at the bottom of this page.
 
+### [#](#which-plan-did-the-customer-buy) Which plan did the customer buy?
+
+Use `partner_plan_name` to tell your plans apart. It is the name of the plan the customer bought, for example `"Pro Plan"`, and it is sent for every license whose plan has a name, not only for add-ons.
+
+Do not rely on the `tier` number alone: after a deal is updated, the same tier number can mean a different plan.
+
+*   **You agree the names with AppSumo**, one for each plan. Ask for a different name for each plan, and check that every plan has one before you go live.
+*   **The name is saved on the license at purchase.** If a plan is renamed later, licenses already sold keep the old name in their webhooks and in the [Licensing API](/api/api__license.html#license-object). Keep the old names in your code, next to the new ones.
+*   **An upgrade or downgrade to another plan creates a new license**, with the name of the new plan. The `deactivate` for the old license carries the old plan's name.
+*   **The field is left out when the plan had no name at purchase.** Naming the plan later does not add it to licenses already sold. Nothing else in the webhook reliably names the plan, and `tier` can mean a different plan after a deal update. Ask AppSumo to name the plan before you sell it. [Test webhooks](#test-webhook-events) never include it.
+*   **A subscription on top of a lifetime license raises the `tier`, but `partner_plan_name` still names the lifetime plan.** It starts with an `upgrade` whose `prev_license_key` equals its `license_key`. While it lasts, use `tier` for what the customer gets.
+*   **A subscription with no lifetime license underneath carries its own plan's name.** It starts with a `purchase`. Use `partner_plan_name`, as for any other license (see [Subscription events](#subscription-events)).
+
 ### [#](#purchase-events) Purchase events
 
 After a license is purchased, the `purchase` data will be sent to your webhook. You can use the `license_key` to set up a placeholder account for the user (so it will be ready when they `activate` and access your product.)
@@ -58,9 +71,13 @@ The following 4 examples demonstrate `purchase` events for deals without add-ons
 {
   "license_key": "3794577c-3dbc-11ec-9bbc-0242ac130002",
   "event": "purchase",
-  "license_status": "inactive",
   "event_timestamp": 1318781876406,
-  "created_at": 1318781876400
+  "created_at": 1318781876400,
+  "license_status": "inactive",
+  "tier": 1,
+  "extra": { "reason": "Purchased" },
+  "partner_plan_name": "Basic Plan",
+  "unit_quantity": 1
 }
 ```
 
@@ -77,7 +94,7 @@ The following 4 examples demonstrate `purchase` events for deals without add-ons
   "license_status": "inactive",
   "tier": 2,
   "extra": { "reason": "Purchased" },
-  "partner_plan_name": "License Tier 2",
+  "partner_plan_name": "Pro Plan",
   "unit_quantity": 1
 }
 {
@@ -166,13 +183,13 @@ After a license is activated, the `activate` data will be sent to your webhook.
 {
   "license_key": "3794577c-3dbc-11ec-9bbc-0242ac130002",
   "event": "activate",
-  "license_status": "inactive",
   "event_timestamp": 1318781876406,
   "created_at": 1318781876400,
+  "license_status": "inactive",
   "tier": 1,
-  "extra": {
-    "reason": "Purchased by the customer"
-  }
+  "extra": { "reason": "Activated by user" },
+  "partner_plan_name": "Basic Plan",
+  "unit_quantity": 1
 }
 ```
 
@@ -191,7 +208,7 @@ Notice that the `event` is `activate` but the license status is `inactive`. The 
   "license_status": "inactive",
   "tier": 2,
   "extra": { "reason": "Activated by user" },
-  "partner_plan_name": "License Tier 2",
+  "partner_plan_name": "Pro Plan",
   "unit_quantity": 1
 }
 {
@@ -237,22 +254,78 @@ An `upgrade` event is sent when customer enhances the license tier of a product.
   "created_at": 1671586387624,
   "license_status": "inactive",
   "tier": 2,
-  "extra": {
-    "reason": "Upgraded by the customer"
-  }
+  "extra": { "reason": "Upgraded by customer" },
+  "partner_plan_name": "Pro Plan",
+  "unit_quantity": 1
 }
 ```
 
 Each time a license is upgraded, it generates a new and unique `license_key` UUID. This key will be the customer's current **activated** license key for your product. The license status will be `inactive` and you need to `activate` it on your side. Once you reply with a [successful](#sending-a-successful-response) response AppSumo is going to `activate` it in our side.
 
-The purpose of the new UUID is to provide a better license history and traceability. The `prev_license_key` and `tier` properties will allow you to apply the new tier to a customer. A very brief example would be to:
+The purpose of the new UUID is to provide a better license history and traceability.
+
+**Exception: subscriptions.** When a customer subscribes on top of a license, the `upgrade` keeps the same key: `prev_license_key` equals `license_key`, no `deactivate` follows, and the license stays as it was (usually `active`). See [Subscription events](#subscription-events).
+
+**Two kinds of tier change.** Compare `prev_license_key` with `license_key` to tell them apart:
+
+Lifetime tier change
+
+A subscription on top of a lifetime license starts or ends
+
+Event
+
+`upgrade` or `downgrade`
+
+`upgrade` when it starts, `downgrade` when it ends
+
+`license_key`
+
+A new key
+
+The same key as before
+
+`prev_license_key`
+
+The old key
+
+Equals `license_key`
+
+`license_status`
+
+`inactive` until you answer
+
+Unchanged (usually `active`)
+
+`deactivate` for the old key
+
+Yes, after you accept the `upgrade` / `downgrade`
+
+No
+
+`subscription` object
+
+Only while a subscription on the license grants its tier
+
+Yes
+
+What to do
+
+Find the account by `prev_license_key`, save the new key, `tier` and `partner_plan_name`, and turn the old key off
+
+Find the account by `license_key` and apply `tier`. Do not turn off any key
+
+If you turn off the key named in `prev_license_key` on every `upgrade` or `downgrade`, a subscription's tier change turns off the customer's only key.
+
+A subscription with no lifetime license underneath sends no `upgrade` or `downgrade`: it starts with a `purchase` (then an `activate`) and ends with a `deactivate`, as for any license.
+
+The `prev_license_key` and `tier` properties will allow you to apply the new tier to a customer. A very brief example would be to:
 
 *   Find the customer by their `license_key`
 *   Either:
     *   Remove old license key entry and create a new one
     *   Replace the license key with the new license key and update the tier.
 
-After you answer the `upgrade` with a [successful response](#sending-a-successful-response), AppSumo sends a `deactivate` event for the previous license. It never arrives before the `upgrade` is accepted. Its `license_key` is the upgrade's `prev_license_key`, and it has no `prev_license_key` of its own:
+After you answer a lifetime `upgrade` (a new `license_key`) with a [successful response](#sending-a-successful-response), AppSumo sends a `deactivate` event for the previous license. It never arrives before the `upgrade` is accepted. Its `license_key` is the upgrade's `prev_license_key`, and it has no `prev_license_key` of its own. A subscription `upgrade` (same key) sends no `deactivate`:
 
 ```json
 {
@@ -262,9 +335,9 @@ After you answer the `upgrade` with a [successful response](#sending-a-successfu
   "created_at": 1671586388072,
   "license_status": "deactivated",
   "tier": 1,
-  "extra": {
-    "reason": "Upgraded by the customer"
-  }
+  "extra": { "reason": "Upgraded by customer" },
+  "partner_plan_name": "Basic Plan",
+  "unit_quantity": 1
 }
 ```
 
@@ -284,7 +357,7 @@ After you answer the `upgrade` with a [successful response](#sending-a-successfu
   "license_status": "inactive",
   "tier": 2,
   "extra": { "reason": "Upgraded by customer" },
-  "partner_plan_name": "License Tier 2",
+  "partner_plan_name": "Pro Plan",
   "unit_quantity": 1
 }
 {
@@ -295,7 +368,7 @@ After you answer the `upgrade` with a [successful response](#sending-a-successfu
   "license_status": "deactivated",
   "tier": 1,
   "extra": { "reason": "Upgraded by customer" },
-  "partner_plan_name": "License Tier 1",
+  "partner_plan_name": "Basic Plan",
   "unit_quantity": 1
 }
 {
@@ -339,15 +412,15 @@ A `downgrade` event is sent when customer reduces the license tier. An example w
   "created_at": 1671586699431,
   "license_status": "inactive",
   "tier": 1,
-  "extra": {
-    "reason": "Downgraded by the customer"
-  }
+  "extra": { "reason": "Downgraded by customer" },
+  "partner_plan_name": "Basic Plan",
+  "unit_quantity": 1
 }
 ```
 
-Similarly to **upgrade** events, each license's **downgrade** event generates a new and unique inactive `license_key` UUID. Even if a product is **upgraded** to tier 2, then **downgraded** to tier 1 and finally **upgraded** back again to tier 2, AppSumo will send the new `license_key` for each upgrade and downgrade.
+Similarly to **upgrade** events, each license's **downgrade** event generates a new and unique inactive `license_key` UUID. Even if a product is **upgraded** to tier 2, then **downgraded** to tier 1 and finally **upgraded** back again to tier 2, AppSumo will send the new `license_key` for each upgrade and downgrade. The exception is the `downgrade` sent when a subscription ends: it keeps the same key, no `deactivate` follows, and the license status stays as it was (see [Subscription events](#subscription-events)).
 
-After you answer the `downgrade` with a [successful response](#sending-a-successful-response), AppSumo sends a `deactivate` event for the previous license, the same way as for an `upgrade`. Its `license_key` is the downgrade's `prev_license_key` and its `license_status` is `deactivated`:
+After you answer a lifetime `downgrade` (a new `license_key`) with a [successful response](#sending-a-successful-response), AppSumo sends a `deactivate` event for the previous license, the same way as for an `upgrade`. The `downgrade` that ends a subscription (same key) sends no `deactivate`. Its `license_key` is the downgrade's `prev_license_key` and its `license_status` is `deactivated`:
 
 ```json
 {
@@ -357,9 +430,9 @@ After you answer the `downgrade` with a [successful response](#sending-a-success
   "created_at": 1671586699922,
   "license_status": "deactivated",
   "tier": 2,
-  "extra": {
-    "reason": "Downgraded by the customer"
-  }
+  "extra": { "reason": "Downgraded by customer" },
+  "partner_plan_name": "Pro Plan",
+  "unit_quantity": 1
 }
 ```
 
@@ -379,7 +452,7 @@ After you answer the `downgrade` with a [successful response](#sending-a-success
   "license_status": "inactive",
   "tier": 1,
   "extra": { "reason": "Downgraded by customer" },
-  "partner_plan_name": "License Tier 1",
+  "partner_plan_name": "Basic Plan",
   "unit_quantity": 1
 }
 
@@ -391,7 +464,7 @@ After you answer the `downgrade` with a [successful response](#sending-a-success
   "license_status": "deactivated",
   "tier": 2,
   "extra": { "reason": "Downgraded by customer" },
-  "partner_plan_name": "License Tier 2",
+  "partner_plan_name": "Pro Plan",
   "unit_quantity": 1
 }
 
@@ -432,12 +505,13 @@ After a license is deactivated, the `deactivate` data will be sent to your webho
 {
   "license_key": "c8e57fa3-ea5b-4c39-a2bf-74f7f51d01b0",
   "event": "deactivate",
-  "license_status": "active",
   "event_timestamp": 1671586699927,
   "created_at": 1671586699922,
-  "extra": {
-    "reason": "Refunded by the user"
-  }
+  "license_status": "active",
+  "tier": 1,
+  "extra": { "reason": "Refunded by customer" },
+  "partner_plan_name": "Basic Plan",
+  "unit_quantity": 1
 }
 ```
 
@@ -466,7 +540,7 @@ In every case, remove access for that `license_key`.
   "license_status": "active",
   "tier": 2,
   "extra": { "reason": "Refunded by customer" },
-  "partner_plan_name": "License Tier 2",
+  "partner_plan_name": "Pro Plan",
   "unit_quantity": 1
 }
 
@@ -535,7 +609,7 @@ Notes:
   "license_status": "inactive",
   "tier": 2,
   "extra": { "reason": "Upgraded by customer" },
-  "partner_plan_name": "License Tier 2",
+  "partner_plan_name": "Pro Plan",
   "unit_quantity": 1
 }
 {
@@ -546,7 +620,7 @@ Notes:
   "license_status": "deactivated",
   "tier": 1,
   "extra": { "reason": "Upgraded by customer" },
-  "partner_plan_name": "License Tier 1",
+  "partner_plan_name": "Basic Plan",
   "unit_quantity": 1
 }
 {
@@ -554,7 +628,7 @@ Notes:
   "event": "migrate",
   "event_timestamp": 1754671653193,
   "created_at": 1754671653192,
-  "license_status": "deactivated",
+  "license_status": "active",
   "tier": 1,
   "extra": { "reason": "Parent deal upgrade" },
   "partner_plan_name": "addon_partner_name_here_add_seats",
@@ -575,11 +649,192 @@ Notes:
 }
 ```
 
+### [#](#subscription-events) Subscription events
+
+A customer can add a monthly or yearly subscription on top of a license. Starting, renewing and ending the subscription keep the same `license_key`. The one exception: a subscription with no lifetime license underneath that has ended and is then paid for again starts over with a `purchase` on a new `license_key`, since its first one was deactivated.
+
+*   **Tier changes use the events above.** Subscribing sends an `upgrade`, and ending the subscription sends a `downgrade`, with `prev_license_key` equal to `license_key`. When the customer has no lifetime license under the subscription, it starts with a `purchase` and ends with a `deactivate`. Apply `tier` as usual.
+*   **`renewed` and `past_due` are information only.** They never change the tier. Use them for things like monthly credits or a "payment failed" banner. Do not remove access on `past_due`: if the payment is not recovered, you get a `downgrade` or `deactivate`.
+*   **Subscription webhooks carry a `subscription` object** (see [below](#subscription-object)): the `upgrade` / `downgrade` / `purchase` / `deactivate` a subscription starts or ends, every `renewed` and `past_due`, and any other webhook while the subscription grants the license's tier. A license with no subscription gets no `subscription` key, so lifetime licenses are unchanged. If the customer's lifetime license is upgraded to or past the subscription's tier, the subscription grants nothing more: its block is left out and its `renewed` / `past_due` are not sent.
+
+**What to do with each subscription webhook**:
+
+Event
+
+`subscription.status`
+
+Changes the tier?
+
+What to do
+
+`upgrade` (same key)
+
+`active`
+
+Yes
+
+Apply `tier`. The customer subscribed on top of their license.
+
+`purchase`
+
+`active`
+
+Yes
+
+A new license, as for any purchase. The customer subscribed with no license underneath.
+
+`renewed`
+
+`active`
+
+No
+
+The customer paid for a new period: a month or a year, per `subscription.interval`. Grant the period's allowance once per `current_period_end`. A `year` subscription renews once a year, so schedule any monthly credits for it yourself while it is active. `subscription.interval` can differ from the last webhook's: the customer switched between monthly and yearly (see below).
+
+`past_due`
+
+`past_due`
+
+No
+
+The renewal payment failed. Keep access; you can show a "payment failed" notice.
+
+`downgrade` (same key)
+
+`canceled`
+
+Yes
+
+The subscription ended. Apply `tier`: the license falls back to its lifetime tier.
+
+`deactivate`
+
+`canceled`
+
+Yes
+
+The subscription ended and there is no license underneath. Remove access.
+
+**Switching between monthly and yearly.** A customer can switch their subscription to the other billing interval of the same tier. There is no separate event for it: the `tier` and the `license_key` stay the same, so access does not change. The switch shows up in `subscription.interval` on the next `renewed` (or `past_due`):
+
+*   Monthly to yearly applies at once: the customer pays for a year from that moment, and you get a `renewed` with `interval` `year` and a `current_period_end` a year away. Grant that period's allowance as for any `renewed`.
+*   Yearly to monthly applies at the end of the paid year: until then nothing is sent, and the first monthly renewal arrives as a `renewed` with `interval` `month` (or a `past_due` with `interval` `month`, if that payment fails).
+
+When a subscription ends, you get the `downgrade` or `deactivate` at that moment, not before. It can end:
+
+*   at the end of the paid period, when the customer cancels while their payments are up to date;
+*   at once, when the customer cancels while a renewal payment has failed, or when AppSumo cancels or refunds it;
+*   when a failed payment is not recovered within the grace period after `past_due`.
+
+Remove or reduce access on the `downgrade` or `deactivate` itself, never on `current_period_end`.
+
+In the examples below, `partner_plan_name` stays `"Basic Plan"`, the customer's lifetime plan, while the subscription raises the `tier` to 2. A subscription with no lifetime license underneath carries the name of the subscription's own plan.
+
+**Example: `upgrade` when the customer subscribes on top of a tier 1 license**:
+
+```json
+{
+  "license_key": "c86ad3d7-3942-4d11-8814-b0bd81971691",
+  "prev_license_key": "c86ad3d7-3942-4d11-8814-b0bd81971691",
+  "event": "upgrade",
+  "event_timestamp": 1761912000000,
+  "created_at": 1761912000000,
+  "license_status": "active",
+  "tier": 2,
+  "extra": { "reason": "Subscribed" },
+  "partner_plan_name": "Basic Plan",
+  "unit_quantity": 1,
+  "subscription": {
+    "status": "active",
+    "interval": "month",
+    "current_period_end": 1764504000000
+  }
+}
+```
+
+**Example: `renewed`**:
+
+```json
+{
+  "license_key": "c86ad3d7-3942-4d11-8814-b0bd81971691",
+  "event": "renewed",
+  "event_timestamp": 1764504000000,
+  "created_at": 1764504000000,
+  "license_status": "active",
+  "tier": 2,
+  "extra": { "reason": "Subscription renewed" },
+  "partner_plan_name": "Basic Plan",
+  "unit_quantity": 1,
+  "subscription": {
+    "status": "active",
+    "interval": "month",
+    "current_period_end": 1767182400000
+  }
+}
+```
+
+**Example: `downgrade` when a canceled subscription reaches the end of its paid period**:
+
+```json
+{
+  "license_key": "c86ad3d7-3942-4d11-8814-b0bd81971691",
+  "prev_license_key": "c86ad3d7-3942-4d11-8814-b0bd81971691",
+  "event": "downgrade",
+  "event_timestamp": 1767182400000,
+  "created_at": 1767182400000,
+  "license_status": "active",
+  "tier": 1,
+  "extra": { "reason": "Subscription ended" },
+  "partner_plan_name": "Basic Plan",
+  "unit_quantity": 1,
+  "subscription": {
+    "status": "canceled",
+    "interval": "month",
+    "current_period_end": 1767182400000
+  }
+}
+```
+
+**Example: `past_due`** (a different customer, whose renewal payment failed):
+
+```json
+{
+  "license_key": "c86ad3d7-3942-4d11-8814-b0bd81971691",
+  "event": "past_due",
+  "event_timestamp": 1767182400000,
+  "created_at": 1767182400000,
+  "license_status": "active",
+  "tier": 2,
+  "extra": { "reason": "Subscription renewal failed" },
+  "partner_plan_name": "Basic Plan",
+  "unit_quantity": 1,
+  "subscription": {
+    "status": "past_due",
+    "interval": "month",
+    "current_period_end": 1769860800000
+  }
+}
+```
+
+A webhook can arrive more than once (a retry after a timeout), and a retry can arrive after a newer event. So:
+
+*   Credit a `renewed` once per license and `subscription.current_period_end`: that is the period it paid for. A tier change can give the license a new `license_key` (the `upgrade` names the old one in `prev_license_key`), and a renewal that failed before it is sent again on the new key. So treat the old and new keys as one license when you dedupe.
+*   For a license's current `tier`, trust the webhook other than `renewed` / `past_due` with the latest `created_at` for that `license_key` (it stays the same when a webhook is retried; `event_timestamp` does not). `renewed` and `past_due` never change the `tier` and must not move this check, or a retried `upgrade` that arrives after a `renewed` is skipped. A retried `upgrade` can also arrive after a newer `downgrade`.
+*   Keep the subscription's current status apart: trust the webhook carrying a `subscription` object with the latest `created_at`. Do not order by `current_period_end`: a failed payment moves it too. If the customer's lifetime license reaches the subscription's tier, the subscription grants nothing more: later webhooks and [`GET /v2/licenses/:license_key`](/api/api__license.html) both leave the object out, and a stored status stops being updated. Do not act on a stored status for that license: its access comes from the lifetime `tier` alone.
+*   Two webhooks for one `license_key` can share a `created_at`. For the `tier`, break the tie by the event's rank _(See [Apply events in order, and only once](/webhook/webhook__security.html#apply-events-in-order-and-only-once))_; `renewed` and `past_due` never change it. For the subscription's status, two webhooks with the same `created_at` and different `subscription.status` values (for example a `renewed` and a `past_due`, or a `past_due` and the `downgrade` that ends the subscription) cannot be ordered from the payload, and the order they arrive in is not reliable: read the license's current `subscription` from [`GET /v2/licenses/:license_key`](/api/api__license.html) instead of choosing either.
+
 ### [#](#test-webhook-events) Test webhook events
 
 Test events are initiated when trying to save a webhook via the [AppSumo Partner Portal (opens new window)](https://www.appsumo.com/partners/products/). Notice that the `test` is `true`. Test events are signed the same way as live events, with the same private key: verify the signature first, as for any webhook. Do not change real accounts for a test event, but you **must still send a successful (`200`) response**.
 
-Test values can differ from live ones. For example, the test `deactivate` that follows a test `upgrade` or `downgrade` has `license_status` `inactive`, where a live one has `deactivated`. Act on `event`, not on `license_status`.
+Test values can differ from live ones. For example, the test `deactivate` that follows a test `upgrade` or `downgrade` has `license_status` `inactive`, where a live one has `deactivated`, and test events have no `partner_plan_name` or `unit_quantity`. Act on `event`, not on `license_status`.
+
+When your listing can sell subscriptions, the Partner Portal also sends these test events. They are optional: your listing can go live without them, but test them before you sell a subscription.
+
+*   `renewed` and `past_due`, each with a `subscription` object.
+*   A subscription `upgrade` and `downgrade`: an `upgrade` or `downgrade` whose `prev_license_key` equals its `license_key`, with a `subscription` object. They are not followed by a `deactivate`. These two are sent only for listings with more than one tier.
+
+Answer each one as you would the real event, with `event` set to the event you received (`upgrade` or `downgrade` for the subscription tier changes).
 
 **Example**:
 
@@ -788,10 +1043,10 @@ The same event can arrive more than once. Make every handler safe to repeat, and
 The Product's license key the webhook belongs to. This is a UUID string based on [RFC 4122 (opens new window)](https://www.rfc-editor.org/rfc/rfc4122)
 
 **prev\_license\_key** `string`  
-The previous Product's license key. This field is sent only for `upgrade` or `downgrade` webhook.
+The previous Product's license key. This field is sent only for `upgrade` or `downgrade` webhook. It equals `license_key` when a subscription on top of a lifetime license starts or ends: the key does not change and no `deactivate` follows (see [Two kinds of tier change](#upgrade-events)). A subscription with no lifetime license underneath starts with a `purchase` and ends with a `deactivate` instead.
 
 **event** `string`  
-The event is the customer action for the Product's license key, it's one of `purchase`, `activate`, `deactivate`, `upgrade`, `downgrade`, `migrate` (`migrate` is sent for deal add-ons only).
+The event is the customer action for the Product's license key, it's one of `purchase`, `activate`, `deactivate`, `upgrade`, `downgrade`, `migrate` (`migrate` is sent for deal add-ons only), `renewed`, `past_due` (subscriptions only; see [Subscription events](#subscription-events)).
 
 **event\_timestamp** `integer` - timestamp  
 Time, in milliseconds, at which the webhook was sent. It changes when retrying to deliver the webhook, so do not use it to put events in order.
@@ -803,7 +1058,13 @@ Time, in milliseconds, at which AppSumo created this event. It does not change o
 The status of the license on AppSumo's side when the webhook is sent: `inactive`, `active` or `deactivated` _(See [Deactivate events](#deactivate-events))_.
 
 **tier** `integer`  
-The tier applied for the Product license key.
+The tier applied for the Product license key. After a deal is updated, the same number can mean a different plan, so use `partner_plan_name` to tell your plans apart.
+
+**partner\_plan\_name** `string`  
+The name of the plan the customer bought, for example `Pro Plan`, or `add_on_user_seats` for a deal add-on. You agree it with AppSumo for each plan. It is saved on the license at purchase, so renaming a plan later does not change licenses already sold. It is left out when the plan has no name. _(See [Which plan did the customer buy?](#which-plan-did-the-customer-buy))_
+
+**unit\_quantity** `integer`  
+The number of units purchased. It is `1` for a normal plan. A deal add-on can have more, for example `15` for 15 add-on seats. It is left out when no quantity is set.
 
 **test** `boolean`  
 Present only on test webhooks, always `true`. Live webhooks do not include this field.
@@ -811,23 +1072,30 @@ Present only on test webhooks, always `true`. Live webhooks do not include this 
 **extra** `extra`  
 Metadata information.
 
-#### [#](#deal-add-on-specific-attributes) Deal add-on specific attributes:
+**subscription** `subscription`  
+The license's subscription. It is sent with every subscription event and with any other event while the subscription grants the license's tier. It is left out for a license with no subscription, and once the license's own tier reaches the subscription's.
 
-**partner\_plan\_name** `string`  
-Unique identifier for the partner's plan name, specific to deal add-ons only. This ID is collaboratively determined by your team and AppSumo. AppSumo recommends using explicit examples, such as: "add\_on\_user\_seats", "add\_on\_white\_label", etc.
+#### [#](#deal-add-on-specific-attributes) Deal add-on specific attributes:
 
 **parent\_license\_key** `string` - UUID  
 The license key of the main (parent) deal this add-on belongs to. This key links the add-on’s license to its parent’s license. The add-on will also have its own separate `license_key`.
 
-**unit\_quantity** `integer`  
-The number of units purchased for a particular add-on. This value is represented as a integer.
+### [#](#subscription-object) Subscription Object
 
-*   Examples include: "1", "5", "15" etc. (in most cases, this unit will be "1")
-*   Use Case Example: "15 add on seats" / "5 additional websites" / "1 white-labeling" / "1 integrations pack" etc.
+#### [#](#attributes-2) Attributes
+
+**status** `string`  
+One of `active`, `past_due` (the renewal payment failed; the tier still applies), or `canceled` (the subscription ended).
+
+**interval** `string`  
+The billing interval: `month` or `year`. It changes when the customer switches between monthly and yearly; the tier does not.
+
+**current\_period\_end** `integer` - timestamp  
+When the subscription's current period ends, in milliseconds. A failed renewal can move it forward too, so it does not mean the period is paid.
 
 ### [#](#extra-object) Extra Object
 
-#### [#](#attributes-2) Attributes
+#### [#](#attributes-3) Attributes
 
 **reason** `string`  
 Human-readable text for support and logs, for example `Upgraded by customer`. It is free text, not a fixed set of values, and it can change or be missing. Do not use it to decide what to do with a webhook.

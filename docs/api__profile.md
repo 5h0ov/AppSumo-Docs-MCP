@@ -55,11 +55,12 @@ import (
 )
 
 type licenseResponse struct {
-	LicenseKey string    `json:"license_key"`
-	Status     string    `json:"status"`
-	Tier       int8      `json:"tier"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	LicenseKey      string    `json:"license_key"`
+	Status          string    `json:"status"`
+	Tier            int8      `json:"tier"`
+	PartnerPlanName string    `json:"partner_plan_name"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 func main() {
