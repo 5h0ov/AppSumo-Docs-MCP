@@ -45,6 +45,15 @@ async function getDocFiles(): Promise<string[]> {
   }
 }
 
+/** Read a bundled doc. Only names listed by getDocFiles are accepted, so paths can't escape docs/. */
+async function readDoc(filename: string): Promise<string> {
+  const files = await getDocFiles();
+  if (!files.includes(filename)) {
+    throw new Error(`File not found: ${filename}. Use list_appsumo_docs to see available files.`);
+  }
+  return fs.readFile(path.join(DOCS_DIR, filename), 'utf-8');
+}
+
 /** Read a doc's title from its first heading line, falling back to the filename. */
 async function getDocTitle(filename: string): Promise<string> {
   try {
@@ -73,10 +82,7 @@ server.setRequestHandler(ListResourcesRequestSchema, async () => {
 
 server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
   const filename = request.params.uri.replace('docs:///', '');
-  if (!filename.endsWith('.md') || filename.includes('/') || filename.includes('..')) {
-    throw new Error('Invalid resource URI');
-  }
-  const content = await fs.readFile(path.join(DOCS_DIR, filename), 'utf-8');
+  const content = await readDoc(filename);
   return {
     contents: [{ uri: request.params.uri, mimeType: 'text/markdown', text: content }],
   };
@@ -169,15 +175,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
   if (name === 'get_appsumo_doc') {
     const filename = String(args?.filename ?? '');
-    if (!filename.endsWith('.md') || filename.includes('/') || filename.includes('..')) {
-      throw new Error('Invalid filename');
-    }
-    try {
-      const content = await fs.readFile(path.join(DOCS_DIR, filename), 'utf-8');
-      return { content: [{ type: 'text' as const, text: content }] };
-    } catch {
-      throw new Error(`File not found: ${filename}. Use list_appsumo_docs to see available files.`);
-    }
+    const content = await readDoc(filename);
+    return { content: [{ type: 'text' as const, text: content }] };
   }
 
   throw new Error(`Unknown tool: ${name}`);
